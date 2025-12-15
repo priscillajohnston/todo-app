@@ -1,16 +1,47 @@
-# React + Vite
+# To-Do List Web App
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React application powered by Firebase Authentication and Firestore. Users sign in with a Google account and manage a personal task list persisted in the Firestore collection **"To-Do List"**.
 
-Currently, two official plugins are available:
+## Getting Started
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+1. Install dependencies:
 
-## React Compiler
+   ```bash
+   npm install
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+2. Create a `.env` file in the project root with your Firebase configuration:
 
-## Expanding the ESLint configuration
+   ```
+   VITE_FIREBASE_API_KEY=your-api-key
+   VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+   VITE_FIREBASE_PROJECT_ID=your-project-id
+   VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+   VITE_FIREBASE_MESSAGING_SENDER_ID=your-messaging-sender-id
+   VITE_FIREBASE_APP_ID=your-app-id
+   ```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+   These values are available in your Firebase console under **Project settings → General**.
+
+3. Run the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+   The app is served at the URL printed in the terminal (typically `http://localhost:5173`).
+
+## Firebase Setup
+
+Ensure Firestore is enabled in your Firebase project and create the collection `To-Do List`. Documents created by the app look like:
+
+```json
+{
+  "uid": "<firebase-auth-user-id>",
+  "text": "Pick up dry cleaning",
+  "completed": false,
+  "createdAt": "<Firestore server timestamp>"
+}
+```
+
+Security rules should only allow users to read and write documents where `uid` matches their authenticated user ID.

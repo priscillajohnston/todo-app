@@ -1,34 +1,450 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
+import { useEffect, useMemo, useState } from 'react'
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
+import {
+  Timestamp,
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore'
 import './App.css'
+import {
+  auth,
+  db,
+  googleProvider,
+  isFirebaseConfigured,
+  missingFirebaseKeys,
+} from './firebase'
+
+const TODOS_COLLECTION = 'To-Do List'
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [isAuthLoading, setIsAuthLoading] = useState(isFirebaseConfigured)
+  const [user, setUser] = useState(null)
+  const [todos, setTodos] = useState([])
+  const [inputValue, setInputValue] = useState('')
+  const [dueDateValue, setDueDateValue] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
+  const [isTodosLoading, setIsTodosLoading] = useState(true)
+  const [showCelebration, setShowCelebration] = useState(false)
+
+  const userUid = user?.uid ?? null
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setIsAuthLoading(false)
+      return undefined
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser)
+      setIsAuthLoading(false)
+    })
+
+    return unsubscribe
+  }, [])
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) {
+      return undefined
+    }
+
+    if (!user) {
+      setTodos([])
+      setIsTodosLoading(false)
+      return
+    }
+
+    setIsTodosLoading(true)
+
+    const userTodosQuery = query(
+      collection(db, TODOS_COLLECTION),
+      where('uid', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+    )
+
+    const unsubscribe = onSnapshot(
+      userTodosQuery,
+      (snapshot) => {
+        const nextTodos = snapshot.docs.map((todoDoc) => {
+          const data = todoDoc.data()
+          const createdAt =
+            data.createdAt?.toDate?.() ??
+            (data.createdAtClient ? new Date(data.createdAtClient) : null)
+          const dueDate =
+            data.dueDate?.toDate?.() ??
+            (data.dueDateClient ? new Date(data.dueDateClient) : null)
+          return {
+            id: todoDoc.id,
+            ...data,
+            createdAt,
+            dueDate,
+          }
+        })
+        setTodos(nextTodos)
+        setIsTodosLoading(false)
+      },
+      (snapshotError) => {
+        setErrorMessage(snapshotError.message)
+        setIsTodosLoading(false)
+      },
+    )
+
+    return unsubscribe
+  }, [user])
+
+  const handleGoogleSignIn = async () => {
+    if (!isFirebaseConfigured || !googleProvider || !auth) {
+      setErrorMessage(
+        'Firebase is not configured. Update your environment variables to enable sign-in.',
+      )
+      return
+    }
+
+    try {
+      setErrorMessage('')
+      await signInWithPopup(auth, googleProvider)
+    } catch (authError) {
+      setErrorMessage(authError.message)
+    }
+  }
+
+  const handleSignOut = async () => {
+    if (!isFirebaseConfigured || !auth) {
+      return
+    }
+
+    try {
+      setErrorMessage('')
+      await signOut(auth)
+    } catch (signOutError) {
+      setErrorMessage(signOutError.message)
+    }
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    const text = inputValue.trim()
+
+    if (!isFirebaseConfigured || !db) {
+      setErrorMessage(
+        'Firebase is not configured. Update your environment variables to save tasks.',
+      )
+      return
+    }
+
+    if (!text || !user) {
+      return
+    }
+
+    try {
+      setIsSubmitting(true)
+      setErrorMessage('')
+      const dueDateTimestamp = dueDateValue
+        ? Timestamp.fromDate(new Date(`${dueDateValue}T00:00:00`))
+        : null
+      await addDoc(collection(db, TODOS_COLLECTION), {
+        uid: user.uid,
+        ownerName: user.displayName ?? user.email ?? 'Someone special',
+        ownerEmail: user.email ?? null,
+        ownerPhotoURL: user.photoURL ?? null,
+        text,
+        completed: false,
+        createdAt: serverTimestamp(),
+        createdAtClient: Date.now(),
+        dueDate: dueDateTimestamp,
+        dueDateClient: dueDateTimestamp ? `${dueDateValue}T00:00:00` : null,
+      })
+      setInputValue('')
+      setDueDateValue('')
+    } catch (submitError) {
+      setErrorMessage(submitError.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleToggle = async (todoId, completed) => {
+    if (!isFirebaseConfigured || !db) {
+      return
+    }
+
+    try {
+      setErrorMessage('')
+      await updateDoc(doc(db, TODOS_COLLECTION, todoId), {
+        completed: !completed,
+      })
+    } catch (toggleError) {
+      setErrorMessage(toggleError.message)
+    }
+  }
+
+  const handleDelete = async (todoId) => {
+    if (!isFirebaseConfigured || !db) {
+      return
+    }
+
+    try {
+      setErrorMessage('')
+      await deleteDoc(doc(db, TODOS_COLLECTION, todoId))
+    } catch (deleteError) {
+      setErrorMessage(deleteError.message)
+    }
+  }
+
+  const { activeCount, completedCount } = useMemo(() => {
+    let active = 0
+    let completed = 0
+
+    todos.forEach((todo) => {
+      if (todo.completed) {
+        completed += 1
+      } else {
+        active += 1
+      }
+    })
+
+    return { activeCount: active, completedCount: completed }
+  }, [todos])
+
+  const firstName = useMemo(() => {
+    if (!user?.displayName) {
+      return 'there'
+    }
+    const [name] = user.displayName.split(' ')
+    return name || 'there'
+  }, [user?.displayName])
+
+  useEffect(() => {
+    if (!userUid) {
+      setShowCelebration(false)
+      return
+    }
+
+    if (activeCount === 0 && completedCount > 0) {
+      setShowCelebration(true)
+      const timeoutId = window.setTimeout(() => {
+        setShowCelebration(false)
+      }, 3600)
+
+      return () => {
+        window.clearTimeout(timeoutId)
+      }
+    }
+
+    setShowCelebration(false)
+    return undefined
+  }, [userUid, activeCount, completedCount])
+
+  if (!isFirebaseConfigured) {
+    return (
+      <div className="app">
+        <div className="card">
+          <h1>Connect Firebase</h1>
+          <p>
+            The site is missing Firebase credentials. Copy the values from your Firebase
+            console into a <code>.env</code> file using the keys listed in README.md and
+            restart the dev server.
+          </p>
+          {missingFirebaseKeys.length > 0 ? (
+            <p className="error">
+              Missing keys: {missingFirebaseKeys.join(', ')}. These fields are required.
+            </p>
+          ) : null}
+        </div>
+      </div>
+    )
+  }
+
+  if (isAuthLoading) {
+    return (
+      <div className="app">
+        <div className="card">
+          <h1>Loading your workspace...</h1>
+        </div>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="app">
+        <div className="card">
+          <h1>To-Do List</h1>
+          <p>Sign in with Google to access your tasks.</p>
+          <button className="button" type="button" onClick={handleGoogleSignIn}>
+            Continue with Google
+          </button>
+          {errorMessage ? <p className="error">{errorMessage}</p> : null}
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <div className="app">
+      <div className="shell">
+        {showCelebration ? (
+          <div className="celebration" role="status" aria-live="polite">
+            <div className="celebration__content">
+              <span className="celebration__emoji" aria-hidden="true">
+                🎉
+              </span>
+              <p className="celebration__text">All tasks complete! You&apos;re amazing!</p>
+            </div>
+            <div className="celebration__confetti">
+              {Array.from({ length: 14 }).map((_, index) => (
+                <span key={index} className={`confetti confetti--${(index % 7) + 1}`} />
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <header className="shell__header">
+          <div className="shell__heading">
+            <span className="shell__eyebrow">Welcome back, {firstName} ✨</span>
+            <h1 className="shell__title">Your Personalized To-Do List</h1>
+            <p className="shell__subtitle">
+              Capture little wins, celebrate progress, and keep your day glowing.
+            </p>
+          </div>
+          <div className="shell__profile">
+            {user.photoURL ? (
+              <img
+                alt={user.displayName ?? 'Google avatar'}
+                className="shell__avatar"
+                src={user.photoURL}
+                referrerPolicy="no-referrer"
+              />
+            ) : null}
+            <div>
+              <p className="shell__user-name">{user.displayName ?? 'Lovely human'}</p>
+              <p className="shell__user-email">{user.email}</p>
+            </div>
+            <button className="button button--secondary" onClick={handleSignOut}>
+              Sign out
+            </button>
+          </div>
+        </header>
+
+        <section className="shell__summary" aria-label="Task summary">
+          <div className="summary-card">
+            <span className="summary-card__label">Active</span>
+            <span className="summary-card__value">{activeCount}</span>
+          </div>
+          <div className="summary-card">
+            <span className="summary-card__label">Completed</span>
+            <span className="summary-card__value">{completedCount}</span>
+          </div>
+          <div className="summary-card summary-card--highlight">
+            <span className="summary-card__label">All Tasks</span>
+            <span className="summary-card__value">{todos.length}</span>
+          </div>
+        </section>
+
+        <form className="todo-form" onSubmit={handleSubmit}>
+          <label className="todo-form__label" htmlFor="todo-input">
+            Add a task
+          </label>
+          <div className="todo-form__controls">
+            <input
+              autoComplete="off"
+              className="todo-form__input"
+              id="todo-input"
+              placeholder="e.g. Book flights for vacation"
+              value={inputValue}
+              onChange={(event) => setInputValue(event.target.value)}
+              disabled={isSubmitting}
+            />
+            <input
+              aria-label="Due date"
+              className="todo-form__input todo-form__input--date"
+              id="todo-due-date"
+              type="date"
+              value={dueDateValue}
+              onChange={(event) => setDueDateValue(event.target.value)}
+              disabled={isSubmitting}
+            />
+            <button
+              className="button"
+              disabled={isSubmitting || inputValue.trim().length === 0}
+              type="submit"
+            >
+              {isSubmitting ? 'Saving...' : 'Add task'}
+            </button>
+          </div>
+        </form>
+
+        {errorMessage ? <p className="error">{errorMessage}</p> : null}
+
+        <section aria-live="polite" className="todo-list">
+          {isTodosLoading ? (
+            <div className="todo-list__loading">
+              <span className="spinner" aria-hidden="true" />
+              <span>Gathering your lovely tasks...</span>
+            </div>
+          ) : todos.length === 0 ? (
+            <p className="todo-list__empty">
+              You’re all caught up! Create your first task above.
+            </p>
+          ) : (
+            <ul>
+              {todos.map((todo) => (
+                <li
+                  className={`todo-item ${todo.completed ? 'todo-item--completed' : ''}`}
+                  key={todo.id}
+                >
+                  <label className="todo-item__label">
+                    <input
+                      checked={Boolean(todo.completed)}
+                      onChange={() => handleToggle(todo.id, todo.completed)}
+                      type="checkbox"
+                    />
+                    <span>{todo.text}</span>
+                  </label>
+                  <div className="todo-item__actions">
+                    {todo.dueDate ? (
+                      <span className="todo-item__due-date">
+                        Due{' '}
+                        {todo.dueDate.toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    ) : null}
+                    {todo.createdAt ? (
+                      <time
+                        className="todo-item__timestamp"
+                        dateTime={todo.createdAt.toISOString()}
+                      >
+                        {todo.createdAt.toLocaleString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </time>
+                    ) : null}
+                    <button
+                      className="button button--icon"
+                      onClick={() => handleDelete(todo.id)}
+                      type="button"
+                      aria-label={`Delete ${todo.text}`}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.jsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
+    </div>
   )
 }
 
