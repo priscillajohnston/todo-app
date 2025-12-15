@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
   Timestamp,
@@ -34,6 +34,7 @@ function App() {
   const [errorMessage, setErrorMessage] = useState('')
   const [isTodosLoading, setIsTodosLoading] = useState(true)
   const [showCelebration, setShowCelebration] = useState(false)
+  const celebrationTimeoutRef = useRef(null)
 
   const userUid = user?.uid ?? null
 
@@ -222,25 +223,41 @@ function App() {
     return name || 'there'
   }, [user?.displayName])
 
+  const handleDismissCelebration = () => {
+    if (celebrationTimeoutRef.current) {
+      window.clearTimeout(celebrationTimeoutRef.current)
+      celebrationTimeoutRef.current = null
+    }
+    setShowCelebration(false)
+  }
+
   useEffect(() => {
+    if (celebrationTimeoutRef.current) {
+      window.clearTimeout(celebrationTimeoutRef.current)
+      celebrationTimeoutRef.current = null
+    }
+
     if (!userUid) {
       setShowCelebration(false)
-      return
+      return undefined
     }
 
     if (activeCount === 0 && completedCount > 0) {
       setShowCelebration(true)
-      const timeoutId = window.setTimeout(() => {
+      celebrationTimeoutRef.current = window.setTimeout(() => {
         setShowCelebration(false)
+        celebrationTimeoutRef.current = null
       }, 3600)
-
-      return () => {
-        window.clearTimeout(timeoutId)
-      }
+    } else {
+      setShowCelebration(false)
     }
 
-    setShowCelebration(false)
-    return undefined
+    return () => {
+      if (celebrationTimeoutRef.current) {
+        window.clearTimeout(celebrationTimeoutRef.current)
+        celebrationTimeoutRef.current = null
+      }
+    }
   }, [userUid, activeCount, completedCount])
 
   if (!isFirebaseConfigured) {
@@ -292,7 +309,12 @@ function App() {
     <div className="app">
       <div className="shell">
         {showCelebration ? (
-          <div className="celebration" role="status" aria-live="polite">
+          <div
+            className="celebration"
+            role="status"
+            aria-live="polite"
+            onClick={handleDismissCelebration}
+          >
             <div className="celebration__content">
               <span className="celebration__emoji" aria-hidden="true">
                 🎉

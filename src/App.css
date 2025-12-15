@@ -30,7 +30,8 @@
   gap: 0.75rem;
   background: radial-gradient(circle at center, rgba(167, 243, 208, 0.15), rgba(12, 60, 43, 0.9));
   backdrop-filter: blur(14px);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   z-index: 5;
   animation: celebration-fade 0.45s ease-out;
 }
@@ -60,6 +61,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  pointer-events: none;
 }
 
 .confetti {
