@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import {
   Timestamp,
   addDoc,
@@ -14,19 +13,41 @@ import {
   where,
 } from 'firebase/firestore'
 import './App.css'
-import {
-  auth,
-  db,
-  googleProvider,
-  isFirebaseConfigured,
-  missingFirebaseKeys,
-} from './firebase'
+import { db, isFirebaseConfigured, missingFirebaseKeys } from './firebase'
 
 const TODOS_COLLECTION = 'To-Do List'
+const DEVICE_ID_STORAGE_KEY = 'todo-app-device-id'
+
+const createDeviceId = () => {
+  const timestampPart = Date.now().toString(36)
+  const randomPart = Math.random().toString(36).slice(2)
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `device-${timestampPart}-${randomPart}`
+}
+
+const ensureDeviceId = () => {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  const storedId = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY)
+  if (storedId) {
+    return storedId
+  }
+
+  const newId = createDeviceId()
+  window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, newId)
+  return newId
+}
 
 function App() {
-  const [isAuthLoading, setIsAuthLoading] = useState(isFirebaseConfigured)
-  const [user, setUser] = useState(null)
+  const [deviceId, setDeviceId] = useState(() => ensureDeviceId())
+  const [isDeviceInitializing, setIsDeviceInitializing] = useState(
+    typeof window === 'undefined'
+      ? true
+      : !window.localStorage.getItem(DEVICE_ID_STORAGE_KEY),
+  )
   const [todos, setTodos] = useState([])
   const [inputValue, setInputValue] = useState('')
   const [dueDateValue, setDueDateValue] = useState('')
@@ -36,43 +57,41 @@ function App() {
   const [showCelebration, setShowCelebration] = useState(false)
   const celebrationTimeoutRef = useRef(null)
 
-  const userUid = user?.uid ?? null
-
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
-      setIsAuthLoading(false)
-      return undefined
+    if (typeof window === 'undefined') {
+      return
     }
 
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser)
-      setIsAuthLoading(false)
-    })
+    const storedId = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY)
+    if (storedId) {
+      setDeviceId(storedId)
+      setIsDeviceInitializing(false)
+      return
+    }
 
-    return unsubscribe
+    const newId = createDeviceId()
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, newId)
+    setDeviceId(newId)
+    setIsDeviceInitializing(false)
   }, [])
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !db) {
-      return undefined
-    }
-
-    if (!user) {
+    if (!isFirebaseConfigured || !db || !deviceId) {
       setTodos([])
       setIsTodosLoading(false)
-      return
+      return undefined
     }
 
     setIsTodosLoading(true)
 
-    const userTodosQuery = query(
+    const deviceTodosQuery = query(
       collection(db, TODOS_COLLECTION),
-      where('uid', '==', user.uid),
+      where('uid', '==', deviceId),
       orderBy('createdAt', 'desc'),
     )
 
     const unsubscribe = onSnapshot(
-      userTodosQuery,
+      deviceTodosQuery,
       (snapshot) => {
         const nextTodos = snapshot.docs.map((todoDoc) => {
           const data = todoDoc.data()
@@ -99,36 +118,7 @@ function App() {
     )
 
     return unsubscribe
-  }, [user])
-
-  const handleGoogleSignIn = async () => {
-    if (!isFirebaseConfigured || !googleProvider || !auth) {
-      setErrorMessage(
-        'Firebase is not configured. Update your environment variables to enable sign-in.',
-      )
-      return
-    }
-
-    try {
-      setErrorMessage('')
-      await signInWithPopup(auth, googleProvider)
-    } catch (authError) {
-      setErrorMessage(authError.message)
-    }
-  }
-
-  const handleSignOut = async () => {
-    if (!isFirebaseConfigured || !auth) {
-      return
-    }
-
-    try {
-      setErrorMessage('')
-      await signOut(auth)
-    } catch (signOutError) {
-      setErrorMessage(signOutError.message)
-    }
-  }
+  }, [deviceId])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -141,7 +131,7 @@ function App() {
       return
     }
 
-    if (!text || !user) {
+    if (!text || !deviceId) {
       return
     }
 
@@ -152,10 +142,10 @@ function App() {
         ? Timestamp.fromDate(new Date(`${dueDateValue}T00:00:00`))
         : null
       await addDoc(collection(db, TODOS_COLLECTION), {
-        uid: user.uid,
-        ownerName: user.displayName ?? user.email ?? 'Someone special',
-        ownerEmail: user.email ?? null,
-        ownerPhotoURL: user.photoURL ?? null,
+        uid: deviceId,
+        ownerName: null,
+        ownerEmail: null,
+        ownerPhotoURL: null,
         text,
         completed: false,
         createdAt: serverTimestamp(),
@@ -215,14 +205,6 @@ function App() {
     return { activeCount: active, completedCount: completed }
   }, [todos])
 
-  const firstName = useMemo(() => {
-    if (!user?.displayName) {
-      return 'there'
-    }
-    const [name] = user.displayName.split(' ')
-    return name || 'there'
-  }, [user?.displayName])
-
   const handleDismissCelebration = () => {
     if (celebrationTimeoutRef.current) {
       window.clearTimeout(celebrationTimeoutRef.current)
@@ -237,9 +219,9 @@ function App() {
       celebrationTimeoutRef.current = null
     }
 
-    if (!userUid) {
+    if (!deviceId) {
       setShowCelebration(false)
-      return undefined
+      return
     }
 
     if (activeCount === 0 && completedCount > 0) {
@@ -258,7 +240,7 @@ function App() {
         celebrationTimeoutRef.current = null
       }
     }
-  }, [userUid, activeCount, completedCount])
+  }, [deviceId, activeCount, completedCount])
 
   if (!isFirebaseConfigured) {
     return (
@@ -280,26 +262,11 @@ function App() {
     )
   }
 
-  if (isAuthLoading) {
+  if (isDeviceInitializing) {
     return (
       <div className="app">
         <div className="card">
-          <h1>Loading your workspace...</h1>
-        </div>
-      </div>
-    )
-  }
-
-  if (!user) {
-    return (
-      <div className="app">
-        <div className="card">
-          <h1>To-Do List</h1>
-          <p>Sign in with Google to access your tasks.</p>
-          <button className="button" type="button" onClick={handleGoogleSignIn}>
-            Continue with Google
-          </button>
-          {errorMessage ? <p className="error">{errorMessage}</p> : null}
+          <h1>Preparing your workspace...</h1>
         </div>
       </div>
     )
@@ -328,30 +295,14 @@ function App() {
             </div>
           </div>
         ) : null}
+
         <header className="shell__header">
           <div className="shell__heading">
-            <span className="shell__eyebrow">Welcome back, {firstName} ✨</span>
+            <span className="shell__eyebrow">Welcome back ✨</span>
             <h1 className="shell__title">Your Personalized To-Do List</h1>
             <p className="shell__subtitle">
-              Capture little wins, celebrate progress, and keep your day glowing.
+              Capture little wins, celebrate progress, and keep everything saved on this device.
             </p>
-          </div>
-          <div className="shell__profile">
-            {user.photoURL ? (
-              <img
-                alt={user.displayName ?? 'Google avatar'}
-                className="shell__avatar"
-                src={user.photoURL}
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-            <div>
-              <p className="shell__user-name">{user.displayName ?? 'Lovely human'}</p>
-              <p className="shell__user-email">{user.email}</p>
-            </div>
-            <button className="button button--secondary" onClick={handleSignOut}>
-              Sign out
-            </button>
           </div>
         </header>
 
@@ -471,3 +422,4 @@ function App() {
 }
 
 export default App
+
