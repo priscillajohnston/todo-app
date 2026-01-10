@@ -3,9 +3,9 @@
     sans-serif;
   line-height: 1.65;
   font-weight: 400;
-  color: #f4fff9;
-  background-color: #103426;
-  --app-surface: radial-gradient(circle at 12% 18%, #1f513c 0%, #13402f 40%, #0f2f24 75%);
+  color: #3f1a2d;
+  background-color: #ffe9f3;
+  --app-surface: radial-gradient(circle at 18% 18%, #ffe9f4 0%, #ffd2e7 42%, #ffbfdc 72%);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
