@@ -1,5 +1,4 @@
 import { initializeApp } from 'firebase/app'
-import { getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 
 const DEFAULT_FIREBASE_CONFIG = {
@@ -45,9 +44,7 @@ export const missingFirebaseKeys = []
 export const isFirebaseConfigured = true
 
 let app
-let authInstance
 let firestoreInstance
-let providerInstance
 
 if (missingEnvKeys.length > 0) {
   console.warn(
@@ -57,16 +54,12 @@ if (missingEnvKeys.length > 0) {
 
 if (isFirebaseConfigured) {
   app = initializeApp(firebaseConfig)
-  authInstance = getAuth(app)
   firestoreInstance = getFirestore(app)
-  providerInstance = new GoogleAuthProvider()
 } else {
   console.warn(
     `Firebase is not fully configured. Missing keys: ${missingFirebaseKeys.join(', ')}`,
   )
 }
 
-export const auth = authInstance
-export const googleProvider = providerInstance
 export const db = firestoreInstance
 
